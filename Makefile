@@ -22,4 +22,7 @@ test:
 server:
 	go run main.go
 
+mock:
+	mockgen -destination=db/mock/store.go -package=mockdb github.com/rizqizyd/bank-app/db/sqlc Store
+
 .PHONY: postgres createdb dropdb migrateup migratedown sqlc test server
