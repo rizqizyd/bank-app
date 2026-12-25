@@ -1,0 +1,40 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: root
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: simple_bank
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U root -d simple_bank"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  migrate:
+    image: migrate/migrate:v4.20.1
+    restart: on-failure:5
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./db/migration:/migrations:ro
+    command:
+      - -path=/migrations
+      - -database=postgresql://root:secret@postgres:5432/simple_bank?sslmode=disable
+      - up
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      GIN_MODE: release
+      DB_SOURCE: postgresql://root:secret@postgres:5432/simple_bank?sslmode=disable
+    volumes:
+      - ./app.env:/app/app.env:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
