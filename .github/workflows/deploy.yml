@@ -33,3 +33,44 @@ jobs:
         run: |
           docker build -t $REGISTRY/$REGISTRY_ALIAS/$REPOSITORY:$IMAGE_TAG .
           docker push $REGISTRY/$REGISTRY_ALIAS/$REPOSITORY:$IMAGE_TAG
+
+      - name: Deploy image to EC2 through SSM
+        env:
+          AWS_REGION: ap-southeast-2
+          EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+          IMAGE_URI: ${{ steps.login-ecr-public.outputs.registry }}/${{ vars.ECR_PUBLIC_REGISTRY_ALIAS }}/${{ vars.ECR_PUBLIC_REPOSITORY }}:${{ github.sha }}
+        run: |
+          if [ -z "$EC2_INSTANCE_ID" ]; then
+            echo "Set the GitHub Actions variable EC2_INSTANCE_ID to the target EC2 instance ID."
+            exit 1
+          fi
+
+          REMOTE_SCRIPT=$(cat <<EOF
+          set -eu
+          command -v aws >/dev/null
+          command -v jq >/dev/null
+          command -v docker >/dev/null
+          mkdir -p /opt/simplebank
+          aws secretsmanager get-secret-value --region $AWS_REGION --secret-id simple_bank --query SecretString --output text | jq -r 'to_entries[] | "\\(.key)=\\(.value)"' > /opt/simplebank/app.env
+          chmod 600 /opt/simplebank/app.env
+          docker pull $IMAGE_URI
+          docker rm -f simplebank >/dev/null 2>&1 || true
+          docker run -d --name simplebank --restart unless-stopped -p 8080:8080 --mount type=bind,source=/opt/simplebank/app.env,target=/app/app.env,readonly $IMAGE_URI
+          EOF
+          )
+
+          PARAMETERS=$(jq -n --arg script "$REMOTE_SCRIPT" '{commands: [$script]}')
+          COMMAND_ID=$(aws ssm send-command \
+            --region "$AWS_REGION" \
+            --instance-ids "$EC2_INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --parameters "$PARAMETERS" \
+            --query 'Command.CommandId' \
+            --output text)
+
+          if ! aws ssm wait command-executed --region "$AWS_REGION" --command-id "$COMMAND_ID" --instance-id "$EC2_INSTANCE_ID"; then
+            aws ssm get-command-invocation --region "$AWS_REGION" --command-id "$COMMAND_ID" --instance-id "$EC2_INSTANCE_ID" --query 'StandardErrorContent' --output text || true
+            exit 1
+          fi
+
+          aws ssm get-command-invocation --region "$AWS_REGION" --command-id "$COMMAND_ID" --instance-id "$EC2_INSTANCE_ID" --query 'StandardOutputContent' --output text
