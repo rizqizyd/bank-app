@@ -21,7 +21,7 @@ services:
       - ./db/migration:/migrations:ro
     command:
       - -path=/migrations
-      - -database=postgresql://root:secret@postgres:5432/simple_bank?sslmode=disable
+      - -database=postgresql://root:sUbPOBv0GN00y5m2qxWM@simple-bank.chu82g2aeyh6.ap-southeast-2.rds.amazonaws.com:5432/simple_bank
       - up
 
   api:
