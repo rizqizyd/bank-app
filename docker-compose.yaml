@@ -32,7 +32,7 @@ services:
       - "8080:8080"
     environment:
       GIN_MODE: release
-      DB_SOURCE: postgresql://root:secret@postgres:5432/simple_bank?sslmode=disable
+      DB_SOURCE: postgresql://root:sUbPOBv0GN00y5m2qxWM@simple-bank.chu82g2aeyh6.ap-southeast-2.rds.amazonaws.com:5432/simple_bank
     volumes:
       - ./app.env:/app/app.env:ro
     entrypoint: ["/app/main"]
