@@ -25,7 +25,7 @@ jobs:
           registry-type: public
       
       - name: Load secrets and save to app.env
-        run: aws secretsmanager get-secret-value --secret-id simple_bank --query SecretString --output text | jq 'to_entries|map("\(.key)=\(.value)")|.[]' > app.env
+        run: aws secretsmanager get-secret-value --secret-id simple_bank --query SecretString --output text | jq -r --arg sep "=" 'to_entries[] | [.key, .value] | join($sep)' | Set-Content -Path app.env -Encoding utf8
       
       - name: Build, tag, and push docker image to Amazon ECR Public
         env:
