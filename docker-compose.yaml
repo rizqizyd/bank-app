@@ -35,6 +35,9 @@ services:
       DB_SOURCE: postgresql://root:secret@postgres:5432/simple_bank?sslmode=disable
     volumes:
       - ./app.env:/app/app.env:ro
+    entrypoint: ["/app/main"]
     depends_on:
+      postgres:
+        condition: service_healthy
       migrate:
         condition: service_completed_successfully
