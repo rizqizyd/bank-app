@@ -1,6 +1,7 @@
 package util
 
 import (
+	"errors"
 	"time"
 
 	"github.com/spf13/viper"
@@ -23,12 +24,28 @@ func LoadConfig(path string) (config Config, err error) {
 	viper.SetConfigType("env")
 
 	viper.AutomaticEnv()
+	for _, key := range []string{
+		"DB_DRIVER",
+		"DB_SOURCE",
+		"SERVER_ADDRESS",
+		"TOKEN_SYMMETRIC_KEY",
+		"ACCESS_TOKEN_DURATION",
+	} {
+		if err = viper.BindEnv(key); err != nil {
+			return config, err
+		}
+	}
 
-	err = viper.ReadInConfig()
-	if err != nil {
-		return
+	if err = viper.ReadInConfig(); err != nil {
+		var configNotFound viper.ConfigFileNotFoundError
+		if !errors.As(err, &configNotFound) {
+			return config, err
+		}
 	}
 
 	err = viper.Unmarshal(&config)
+	if err != nil {
+		return
+	}
 	return
 }
