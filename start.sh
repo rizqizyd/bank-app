@@ -8,7 +8,11 @@ if [ -z "${DB_SOURCE:-}" ]; then
 fi
 
 echo "run db migration"
-/app/migrate -path /app/migration -database "$DB_SOURCE" -verbose up
+MIGRATION_DB_SOURCE="$DB_SOURCE"
+case "$MIGRATION_DB_SOURCE" in
+    postgresql://*) MIGRATION_DB_SOURCE="postgres://${MIGRATION_DB_SOURCE#postgresql://}" ;;
+esac
+/app/migrate -path /app/migration -database "$MIGRATION_DB_SOURCE" -verbose up
 
 echo "start the app"
 exec "$@"

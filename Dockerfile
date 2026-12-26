@@ -3,13 +3,15 @@ FROM golang:1.27.5-alpine3.25 AS builder
 WORKDIR /app
 COPY . .
 RUN go build -o main main.go
-RUN go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
+
+# Use the upstream CLI image, which includes the PostgreSQL database driver.
+FROM migrate/migrate:v4.20.1 AS migrate
 
 # Run stage
 FROM alpine:3.25
 WORKDIR /app
 COPY --from=builder /app/main .
-COPY --from=builder /go/bin/migrate ./migrate
+COPY --from=migrate /usr/local/bin/migrate ./migrate
 COPY start.sh .
 COPY wait-for.sh .
 COPY db/migration ./migration
