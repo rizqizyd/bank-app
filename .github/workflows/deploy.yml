@@ -5,8 +5,8 @@ on:
     branches: ["main"]
 
 jobs:
-  deploy:
-    name: Build and deploy image
+  build:
+    name: Build image
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -18,79 +18,21 @@ jobs:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: us-east-1
-
       - name: Login to Amazon ECR Public
         id: login-ecr-public
         uses: aws-actions/amazon-ecr-login@v2
         with:
           registry-type: public
-
-      - name: Build and push image
-        id: image
+      
+      - name: Load secrets and save to app.env
+        run: aws secretsmanager get-secret-value --secret-id simple_bank --query SecretString --output text | jq 'to_entries|map("\(.key)=\(.value)")|.[]' > app.env
+      
+      - name: Build, tag, and push docker image to Amazon ECR Public
         env:
           REGISTRY: ${{ steps.login-ecr-public.outputs.registry }}
           REGISTRY_ALIAS: ${{ vars.ECR_PUBLIC_REGISTRY_ALIAS }}
           REPOSITORY: ${{ vars.ECR_PUBLIC_REPOSITORY }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
-          set -euo pipefail
-          IMAGE_URI="$REGISTRY/$REGISTRY_ALIAS/$REPOSITORY:$IMAGE_TAG"
-          docker build -t "$IMAGE_URI" .
-          docker push "$IMAGE_URI"
-          echo "image_uri=$IMAGE_URI" >> "$GITHUB_OUTPUT"
-
-      - name: Deploy image to EC2 through Systems Manager
-        env:
-          AWS_REGION: ap-southeast-2
-          EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
-          IMAGE_URI: ${{ steps.image.outputs.image_uri }}
-        run: |
-          set -euo pipefail
-
-          if [ -z "$EC2_INSTANCE_ID" ]; then
-            echo "Set the GitHub Actions variable EC2_INSTANCE_ID to the target EC2 instance ID."
-            exit 1
-          fi
-
-          REMOTE_SCRIPT=$(cat <<EOF
-          set -eu
-
-          if ! command -v docker >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
-            if command -v dnf >/dev/null 2>&1; then
-              dnf install -y docker jq
-            elif command -v yum >/dev/null 2>&1; then
-              yum install -y docker jq
-            else
-              echo "Cannot install Docker and jq: no dnf or yum found" >&2
-              exit 1
-            fi
-          fi
-
-          command -v aws >/dev/null 2>&1 || { echo "AWS CLI is required on the EC2 instance" >&2; exit 1; }
-          systemctl enable --now docker
-          mkdir -p /opt/simplebank
-          aws secretsmanager get-secret-value --region ${AWS_REGION} --secret-id simple_bank --query SecretString --output text | jq -er 'if type == "object" then to_entries[] | .key + "=" + (.value | tostring) else error("SecretString must be a JSON object") end' > /opt/simplebank/app.env.tmp
-          chmod 600 /opt/simplebank/app.env.tmp
-          mv /opt/simplebank/app.env.tmp /opt/simplebank/app.env
-          docker pull ${IMAGE_URI}
-          docker rm -f simplebank >/dev/null 2>&1 || true
-          docker run -d --name simplebank --restart unless-stopped -p 8080:8080 --env-file /opt/simplebank/app.env ${IMAGE_URI}
-          EOF
-          )
-
-          PARAMETERS=$(jq -n --arg script "$REMOTE_SCRIPT" '{commands: [$script]}')
-          COMMAND_ID=$(aws ssm send-command \
-            --region "$AWS_REGION" \
-            --instance-ids "$EC2_INSTANCE_ID" \
-            --document-name AWS-RunShellScript \
-            --parameters "$PARAMETERS" \
-            --query 'Command.CommandId' \
-            --output text)
-
-          if ! aws ssm wait command-executed --region "$AWS_REGION" --command-id "$COMMAND_ID" --instance-id "$EC2_INSTANCE_ID"; then
-            aws ssm get-command-invocation --region "$AWS_REGION" --command-id "$COMMAND_ID" --instance-id "$EC2_INSTANCE_ID" --query 'StandardErrorContent' --output text || true
-            aws ssm get-command-invocation --region "$AWS_REGION" --command-id "$COMMAND_ID" --instance-id "$EC2_INSTANCE_ID" --query 'StandardOutputContent' --output text || true
-            exit 1
-          fi
-
-          aws ssm get-command-invocation --region "$AWS_REGION" --command-id "$COMMAND_ID" --instance-id "$EC2_INSTANCE_ID" --query 'StandardOutputContent' --output text
+          docker build -t $REGISTRY/$REGISTRY_ALIAS/$REPOSITORY:$IMAGE_TAG .
+          docker push $REGISTRY/$REGISTRY_ALIAS/$REPOSITORY:$IMAGE_TAG
